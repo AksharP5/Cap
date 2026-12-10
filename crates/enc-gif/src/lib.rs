@@ -48,9 +48,15 @@ pub struct GifEncoderWrapper {
     width: u32,
     height: u32,
     frame_index: u32,
+    submitted_frames: usize,
+    last_submitted_centiseconds: Option<u64>,
     fps: u32,
     finished: bool,
 }
+
+// GIF delays are whole centiseconds and players stretch delays under 2, so
+// gifski clamps each delay to at least 2 and a faster frame rate plays slow.
+const MIN_FRAME_DELAY_CENTISECONDS: u64 = 2;
 
 impl GifEncoderWrapper {
     pub fn new<P: AsRef<Path>>(
@@ -94,6 +100,8 @@ impl GifEncoderWrapper {
             width,
             height,
             frame_index: 0,
+            submitted_frames: 0,
+            last_submitted_centiseconds: None,
             fps,
             finished: false,
         })
@@ -193,13 +201,22 @@ impl GifEncoderWrapper {
             .as_mut()
             .ok_or(GifEncodingError::EncoderFinished)?;
 
-        let pts = (self.frame_index as f64) / (self.fps as f64);
+        let pts = f64::from(self.frame_index) / f64::from(self.fps);
+        self.frame_index += 1;
+        let pts_centiseconds = (pts * 100.0).round() as u64;
+        if self
+            .last_submitted_centiseconds
+            .is_some_and(|last| pts_centiseconds < last + MIN_FRAME_DELAY_CENTISECONDS)
+        {
+            return Ok(());
+        }
 
         collector
-            .add_frame_rgba(self.frame_index as usize, img, pts)
+            .add_frame_rgba(self.submitted_frames, img, pts)
             .map_err(|e| GifEncodingError::Gifski(e.to_string()))?;
 
-        self.frame_index += 1;
+        self.submitted_frames += 1;
+        self.last_submitted_centiseconds = Some(pts_centiseconds);
         Ok(())
     }
 
@@ -534,5 +551,42 @@ mod tests {
             encode_via_wrapper(true, bytes_per_row),
             encode_via_wrapper(false, bytes_per_row)
         );
+    }
+
+    fn encoded_duration_centiseconds(fps: u32, frames: u32) -> u32 {
+        let path = std::env::temp_dir().join(format!(
+            "cap-enc-gif-timing-{}-{fps}.gif",
+            std::process::id()
+        ));
+        let (width, height) = (8, 8);
+        let pixels = (width * height) as usize;
+        let mut encoder = GifEncoderWrapper::new(&path, width, height, fps).unwrap();
+        for index in 0..frames as usize {
+            let mut frame = [0, 0, 0, 255].repeat(pixels);
+            frame[(index % pixels) * 4..][..3].fill(255);
+            encoder.add_frame(&frame, width as usize * 4).unwrap();
+        }
+        encoder.finish().unwrap();
+
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::Indexed);
+        let mut decoder = options.read_info(File::open(&path).unwrap()).unwrap();
+        let mut total = 0;
+        while let Some(frame) = decoder.read_next_frame().unwrap() {
+            total += u32::from(frame.delay);
+        }
+        std::fs::remove_file(&path).unwrap();
+        total
+    }
+
+    #[test]
+    fn a_second_of_frames_plays_for_a_second_at_every_frame_rate() {
+        for fps in [10, 15, 30, 50, 60, 120] {
+            let duration = encoded_duration_centiseconds(fps, fps);
+            assert!(
+                (98..=102).contains(&duration),
+                "{fps} fps played for {duration} cs"
+            );
+        }
     }
 }
