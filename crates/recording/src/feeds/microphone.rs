@@ -459,6 +459,15 @@ impl CallbackSampleRateEstimator {
         timestamp: cpal::InputStreamTimestamp,
         frame_count: usize,
     ) -> SampleRateEstimate {
+        // ALSA always delivers the configured rate, and Linux callback timestamps are
+        // receipt times, so PulseAudio delivery bursts would read as a rate change.
+        if cfg!(target_os = "linux") {
+            return SampleRateEstimate {
+                sample_rate: self.configured_rate,
+                settled: true,
+            };
+        }
+
         if let (Some(previous_capture), Some(previous_frame_count)) =
             (self.previous_capture, self.previous_frame_count)
         {
