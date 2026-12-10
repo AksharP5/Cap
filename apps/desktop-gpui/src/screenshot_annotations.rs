@@ -1428,8 +1428,11 @@ impl ScreenshotEditorWindow {
 
     /// The auto-clamp effect (`AnnotationLayer.tsx:88-141`): every mask is
     /// clipped into the screenshot's content rect, and one that clips away to
-    /// nothing is deleted. Runs where the geometry moves -- a new frame, or an
-    /// edit to padding / crop / aspect -- not in the paint path.
+    /// nothing is deleted. Runs where the geometry moves, not in the paint
+    /// path: on an annotation commit, and on a new frame once the annotations
+    /// have been carried into it. A padding, crop or aspect edit waits for its
+    /// frame, because until then the content rect pairs the new settings with
+    /// the old frame size and would clip masks that the rescale keeps whole.
     ///
     /// Returns whether anything moved, so the caller can decide whether the
     /// change is worth publishing.
@@ -4930,6 +4933,44 @@ mod tests {
 
         fn rectangle() -> Annotation {
             shape(AnnotationType::Rectangle, 100., 100., 50., 30.)
+        }
+
+        fn frame(size: (u32, u32)) -> Arc<RenderImage> {
+            Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
+                image::RgbaImage::new(size.0, size.1)
+            )]))
+        }
+
+        #[gpui::test]
+        fn a_padding_change_keeps_an_edge_mask_over_the_same_pixels(cx: &mut gpui::TestAppContext) {
+            let mut mask = shape(AnnotationType::Mask, 0., 0., 800., 40.);
+            mask.mask_type = Some(MaskType::Blur);
+            let (editor, cx) = fixture(cx, vec![mask]);
+            editor.update_in(cx, |editor, window, cx| {
+                editor.frame_arrived(frame((800, 600)), (800, 600), window, cx);
+                editor.edit_project(
+                    |project| {
+                        project.background.padding = 20.;
+                        true
+                    },
+                    window,
+                    cx,
+                );
+                editor.frame_arrived(frame((928, 696)), (928, 696), window, cx);
+
+                let content = editor.annotation_image_rect();
+                let [mask] = editor.project.annotations.as_slice() else {
+                    panic!("the mask is gone: {:?}", editor.project.annotations);
+                };
+                let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+                assert!(
+                    near(mask.x, content.x)
+                        && near(mask.y, content.y)
+                        && near(mask.width, content.width)
+                        && near(mask.height, 40. * content.height / 600.),
+                    "{mask:?} in {content:?}"
+                );
+            });
         }
 
         fn active_drag(editor: &mut ScreenshotEditorWindow, resize: bool, offset: f64) {

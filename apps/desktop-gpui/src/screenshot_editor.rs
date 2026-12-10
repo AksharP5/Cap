@@ -1232,9 +1232,6 @@ impl ScreenshotEditorWindow {
         if !change(&mut self.project) {
             return;
         }
-        // Padding, crop and aspect all move the content rect underneath the
-        // masks; the clamp rides along in the same history entry.
-        self.clamp_masks();
         self.history.record(&self.project);
         self.publish();
         self.schedule_save(window, cx);
