@@ -1709,9 +1709,11 @@ dependencies = [
 name = "cap-enc-gif"
 version = "0.1.0"
 dependencies = [
+ "gif",
  "gifski",
  "imgref",
  "rgb",
+ "tempfile",
  "thiserror 1.0.69",
  "tracing",
  "workspace-hack",
