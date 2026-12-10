@@ -49,6 +49,23 @@ export class Folders extends Effect.Service<Folders>()("Folders", {
 					});
 			});
 
+		const spaceOrganizationId = (spaceId: Space.SpaceIdOrOrganisationId) =>
+			db
+				.use((db) =>
+					db
+						.select({ organizationId: Db.spaces.organizationId })
+						.from(Db.spaces)
+						.where(Dz.eq(Db.spaces.id, spaceId))
+						.limit(1),
+				)
+				.pipe(
+					Effect.map(
+						([space]) =>
+							space?.organizationId ??
+							Organisation.OrganisationId.make(spaceId),
+					),
+				);
+
 		const deleteFolder = (folder: {
 			id: Folder.FolderId;
 			organizationId: Organisation.OrganisationId;
@@ -121,14 +138,13 @@ export class Folders extends Effect.Service<Folders>()("Folders", {
 			}) {
 				const user = yield* CurrentUser;
 
-				yield* policy.canCreateInOrganization(
-					Organisation.OrganisationId.make(user.activeOrganizationId),
-				);
+				const organizationId = Option.isSome(data.spaceId)
+					? yield* spaceOrganizationId(data.spaceId.value)
+					: Organisation.OrganisationId.make(user.activeOrganizationId);
 
-				if (data.public === true)
-					yield* requireOwnerPro(
-						Organisation.OrganisationId.make(user.activeOrganizationId),
-					);
+				yield* policy.canCreateInOrganization(organizationId);
+
+				if (data.public === true) yield* requireOwnerPro(organizationId);
 
 				if (Option.isSome(data.spaceId)) {
 					yield* policy.canCreateIn(data.spaceId.value);
@@ -138,11 +154,7 @@ export class Folders extends Effect.Service<Folders>()("Folders", {
 					const parentId = data.parentId.value;
 
 					const parent = yield* repo
-						.getById(parentId, {
-							organizationId: Organisation.OrganisationId.make(
-								user.activeOrganizationId,
-							),
-						})
+						.getById(parentId, { organizationId })
 						.pipe(
 							Policy.withPolicy(policy.canEdit(parentId)),
 							Effect.flatMap(
@@ -158,9 +170,7 @@ export class Folders extends Effect.Service<Folders>()("Folders", {
 				yield* repo.create({
 					name: data.name,
 					color: data.color,
-					organizationId: Organisation.OrganisationId.make(
-						user.activeOrganizationId,
-					),
+					organizationId,
 					createdById: User.UserId.make(user.id),
 					public: data.public ?? false,
 					spaceId: data.spaceId,

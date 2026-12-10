@@ -55,7 +55,7 @@ function makeFixture() {
 		canEdit: () => Effect.void,
 	});
 	const database = Database.make({
-		use: () => Effect.die("Unexpected database write"),
+		use: () => Effect.succeed([{ organizationId }] as never),
 	});
 	const run = <A, E>(
 		operation: (folders: Folders) => Effect.Effect<A, E, CurrentUser>,
