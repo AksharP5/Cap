@@ -416,6 +416,50 @@ fn failed_thumbnail_fails_the_attempt_and_the_retry_verifies() {
     });
 }
 
+/// The user signs in while two other uploads hold the queue's slots. The pass
+/// that sees the sign-in stops before reaching the recording waiting on it,
+/// and a later pass still resumes it once a slot is free.
+#[test]
+fn a_sign_in_while_the_queue_is_full_still_resumes_the_waiting_recording() {
+    let _shared_client = crate::auth::SHARED_API_CLIENT_TEST_LOCK.blocking_lock();
+    let scratch = Scratch::new("queue_sign_in_while_full");
+    virtual_time(async {
+        let mock = MockCap::start(Vec::new()).await;
+        scratch.sign_in(&mock.url);
+        let recordings = scratch.0.join("recordings");
+        let (project, video, audio) = saved_instant_project(&recordings, &mock.url);
+        let mut state = read_state(&project).unwrap().unwrap();
+        state.phase = UploadPhase::NeedsAuthentication;
+        write_state(&project, &state).unwrap();
+
+        let manager = Arc::new(Manager::new(LiveBackend, CONFIRMATION_TIMEOUT));
+        for other in ["other-a", "other-b"] {
+            manager.jobs.lock().await.insert(
+                scratch.0.join(other),
+                Job {
+                    video_id: other.into(),
+                    cancel: tokio::sync::watch::channel(false).0,
+                    cancel_upload: Arc::new(AtomicBool::new(false)),
+                    task: tokio::spawn(std::future::pending()),
+                },
+            );
+        }
+        manager.auth_changed.store(true, Ordering::Release);
+        manager.reconcile(vec![recordings.clone()]).await;
+        assert_eq!(
+            read_state(&project).unwrap().unwrap().phase,
+            UploadPhase::NeedsAuthentication
+        );
+
+        for (_, job) in manager.jobs.lock().await.drain() {
+            job.task.abort();
+        }
+        manager.reconcile(vec![recordings.clone()]).await;
+        settle(&manager).await;
+        assert_verified(&mock, &project, &video, &audio);
+    });
+}
+
 #[test]
 fn live_authentication_failure_survives_stop_and_retries_the_same_video() {
     let _shared_client = crate::auth::SHARED_API_CLIENT_TEST_LOCK.blocking_lock();

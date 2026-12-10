@@ -632,6 +632,7 @@ struct Manager<B> {
     confirmation_timeout: Duration,
     pending_rechecks: Mutex<HashMap<String, u32>>,
     skipped_meta: Mutex<SkippedMeta>,
+    auth_changed: AtomicBool,
 }
 
 impl<B: UploadBackend> Manager<B> {
@@ -644,6 +645,7 @@ impl<B: UploadBackend> Manager<B> {
             confirmation_timeout,
             pending_rechecks: Mutex::new(HashMap::new()),
             skipped_meta: Mutex::new(SkippedMeta::default()),
+            auth_changed: AtomicBool::new(false),
         }
     }
 
@@ -1114,10 +1116,14 @@ impl SkippedMeta {
 }
 
 impl Manager<LiveBackend> {
-    async fn reconcile(self: &Arc<Self>, auth_changed: bool) {
+    /// A sign-in stays owed to the recordings waiting for it until a pass
+    /// has visited every recording, since a pass stops early while two
+    /// uploads run.
+    async fn reconcile(self: &Arc<Self>, directories: Vec<PathBuf>) {
         self.reap().await;
+        let auth_changed = self.auth_changed.load(Ordering::Acquire);
         self.skipped_meta().begin_pass();
-        for directory in crate::library::known_recordings_dirs() {
+        for directory in directories {
             let Ok(entries) = std::fs::read_dir(directory) else {
                 continue;
             };
@@ -1158,6 +1164,7 @@ impl Manager<LiveBackend> {
             }
         }
         self.skipped_meta().finish_pass();
+        self.auth_changed.store(false, Ordering::Release);
     }
 
     async fn resume(
@@ -1214,9 +1221,13 @@ impl Manager<LiveBackend> {
         let mut previous_auth = None;
         while !self.stopping.load(Ordering::Acquire) {
             let current_auth = crate::store::auth_snapshot().token;
-            let changed = current_auth.is_some() && current_auth != previous_auth;
+            if current_auth != previous_auth {
+                self.auth_changed
+                    .store(current_auth.is_some(), Ordering::Release);
+            }
             previous_auth = current_auth;
-            self.reconcile(changed).await;
+            self.reconcile(crate::library::known_recordings_dirs())
+                .await;
             tokio::select! { _ = tokio::time::sleep(RECONCILE_INTERVAL) => {}, _ = self.wake.notified() => {} }
         }
     }
