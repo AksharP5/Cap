@@ -7219,19 +7219,16 @@ fn split_caption_segment(
     if !head.words.is_empty() {
         let words = std::mem::take(&mut head.words);
         tail.words.clear();
-        for word in words {
-            if word.start < split_source {
-                let mut value = word.clone();
-                value.end = value.end.min(split_source);
-                if value.end > value.start {
-                    head.words.push(value);
+        for mut word in words {
+            if (word.start + word.end) / 2. < split_source {
+                word.end = word.end.min(split_source);
+                if word.end > word.start {
+                    head.words.push(word);
                 }
-            }
-            if word.end > split_source {
-                let mut value = word;
-                value.start = value.start.max(split_source);
-                if value.end > value.start {
-                    tail.words.push(value);
+            } else {
+                word.start = word.start.max(split_source);
+                if word.end > word.start {
+                    tail.words.push(word);
                 }
             }
         }
@@ -17254,6 +17251,52 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn splitting_a_caption_inside_a_word_keeps_that_word_on_one_side() {
+        let mut project: ProjectConfiguration = serde_json::from_value(serde_json::json!({
+            "timeline": {
+                "segments": [{ "start": 0.0, "end": 10.0, "timescale": 1.0 }],
+                "zoomSegments": []
+            },
+            "captions": {
+                "segments": [{
+                    "id": "spoken", "start": 1.0, "end": 4.0, "text": "hello there world",
+                    "words": [
+                        { "text": "hello", "start": 1.0, "end": 1.8 },
+                        { "text": "there", "start": 1.8, "end": 2.6 },
+                        { "text": "world", "start": 3.0, "end": 4.0 }
+                    ]
+                }],
+                "settings": { "enabled": true },
+                "sourceTimed": true
+            }
+        }))
+        .unwrap();
+        cap_project::synchronize_captions(&mut project, &[10.0]);
+
+        assert!(split_caption_segment(&mut project, 0, 1.4, &[10.0]));
+        let texts: Vec<_> = project
+            .captions
+            .as_ref()
+            .unwrap()
+            .segments
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(texts, ["hello there", "world"]);
+
+        assert!(split_caption_segment(&mut project, 0, 0.75, &[10.0]));
+        let texts: Vec<_> = project
+            .captions
+            .as_ref()
+            .unwrap()
+            .segments
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(texts, ["hello", "there", "world"]);
     }
 
     #[test]
