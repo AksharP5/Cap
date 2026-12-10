@@ -849,7 +849,7 @@ fn construct_filter_graph(infos: &[AudioInfo]) -> Result<FilterGraphParts, ffmpe
     let mut amix = filter_graph.add(
         &ffmpeg::filter::find("amix").expect("Failed to find amix filter"),
         "amix",
-        &format!("inputs={}:duration=longest", abuffers.len()),
+        &format!("inputs={}:duration=longest:normalize=0", abuffers.len()),
     )?;
 
     let aformat_args = format!(
@@ -1007,6 +1007,44 @@ mod test {
 
         assert_eq!(samples[4], 0.0);
         assert_eq!(samples[4], samples[5]);
+    }
+
+    #[test]
+    fn two_inputs_mix_at_unity_gain() {
+        let (output, mut receiver) = mpsc::channel(16);
+        let mut builder = AudioMixerBuilder::new();
+        let mut senders = Vec::new();
+        for _ in 0..2 {
+            let (sender, receiver) = mpsc::channel(4);
+            builder.add_source(AudioMixer::INFO, receiver);
+            senders.push(sender);
+        }
+        let mut mixer = builder.build(output).unwrap();
+        let start = mixer.timestamps;
+        let now = Timestamp::Instant(start.instant());
+        let samples = 4_800;
+        let tone: Vec<u8> = (0..samples)
+            .flat_map(|_| [0.5_f32.to_le_bytes(), 0.0_f32.to_le_bytes()].concat())
+            .collect();
+        senders[0]
+            .try_send(AudioFrame::new(AudioMixer::INFO.wrap_frame(&tone), now))
+            .unwrap();
+        senders[1]
+            .try_send(AudioFrame::new(
+                AudioMixer::INFO.wrap_frame(&vec![0; samples * 8]),
+                now,
+            ))
+            .unwrap();
+        mixer.tick(start, now + Duration::from_millis(200)).unwrap();
+
+        let mut left = Vec::new();
+        while let Ok(Some(frame)) = receiver.try_next() {
+            for pair in frame.inner.data(0)[..frame.inner.samples() * 8].chunks_exact(8) {
+                left.push(f32::from_le_bytes(pair[..4].try_into().unwrap()));
+            }
+        }
+        assert!(!left.is_empty());
+        assert_eq!(left.iter().copied().fold(0.0_f32, f32::max), 0.5);
     }
 
     fn mixer_fixture(
