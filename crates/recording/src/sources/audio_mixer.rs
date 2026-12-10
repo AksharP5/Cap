@@ -1060,7 +1060,7 @@ fn construct_filter_graph(infos: &[AudioInfo]) -> Result<FilterGraphParts, ffmpe
     let mut amix = filter_graph.add(
         &ffmpeg::filter::find("amix").expect("Failed to find amix filter"),
         "amix",
-        &format!("inputs={}:duration=longest", abuffers.len()),
+        &format!("inputs={}:duration=longest:normalize=0", abuffers.len()),
     )?;
 
     let aformat_args = format!(
@@ -1661,6 +1661,18 @@ mod test {
         probe.send(0, 400, 4_800, Some(0));
         probe.tick(500);
         assert_eq!(probe.peaks(0), [2_400, 9_600]);
+    }
+
+    #[test]
+    fn pcm_two_inputs_mix_at_unity_gain() {
+        let mut probe = PcmProbe::new(2);
+        probe.send(0, 200, 4_800, Some(2_400));
+        probe.send(1, 200, 4_800, Some(1_200));
+        probe.tick(300);
+        assert_eq!(probe.peaks(0), [2_400]);
+        assert_eq!(probe.peaks(1), [1_200]);
+        assert_eq!(probe.pcm[2_400], [0.5, 0.0]);
+        assert_eq!(probe.pcm[1_200], [0.0, 0.5]);
     }
 
     #[tokio::test]
