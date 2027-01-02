@@ -425,12 +425,7 @@ export function TranscriptSidebar({
 	]);
 
 	useEffect(() => {
-		if (
-			disabled ||
-			!selection ||
-			!transcript ||
-			transcript.words.length === 0
-		) {
+		if (disabled || !selection || !transcript) {
 			return;
 		}
 		const handleKeyDown = (event: KeyboardEvent) => {
@@ -457,13 +452,13 @@ export function TranscriptSidebar({
 			}
 			if (event.key === "Backspace" || event.key === "Delete") {
 				event.preventDefault();
-				event.stopImmediatePropagation();
+				event.stopPropagation();
 				if (!event.repeat) deleteSelection();
 				return;
 			}
 			if (event.key === "Escape") {
 				event.preventDefault();
-				event.stopImmediatePropagation();
+				event.stopPropagation();
 				clearSelection();
 			}
 		};

@@ -1213,7 +1213,6 @@ export function EditVideoClient({
 	const handleTimelinePointerDown = useCallback(
 		(event: React.PointerEvent<HTMLDivElement>) => {
 			if (event.button !== 0) return;
-			setTranscriptSelectionResetKey((key) => key + 1);
 			const target = event.target as HTMLElement;
 			if (target.closest("[data-trim-handle]")) return;
 
@@ -1703,6 +1702,9 @@ export function EditVideoClient({
 						>
 							<div
 								ref={timelineRef}
+								onPointerDownCapture={() =>
+									setTranscriptSelectionResetKey((key) => key + 1)
+								}
 								onPointerDown={handleTimelinePointerDown}
 								className="group relative h-16 cursor-pointer select-none"
 								style={{

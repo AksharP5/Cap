@@ -131,7 +131,7 @@ afterEach(async () => {
 });
 
 describe("transcript selection keyboard shortcuts", () => {
-	it("deletes selected words on Backspace from a focused word button, external control, or document.body without firing the editor listener", async () => {
+	it("deletes selected words on Backspace when a word button is focused without firing the editor listener", async () => {
 		await selectMiddleWord();
 
 		const wordButton = container.querySelector<HTMLButtonElement>(
@@ -152,7 +152,9 @@ describe("transcript selection keyboard shortcuts", () => {
 
 		expect(mocks.onDeleteRanges).toHaveBeenCalledTimes(1);
 		expect(editorKeydown).not.toHaveBeenCalled();
+	});
 
+	it("deletes selected words on Backspace or Delete when focus is on an external control or document.body", async () => {
 		await selectMiddleWord();
 
 		const playButton = document.createElement("button");
@@ -170,7 +172,7 @@ describe("transcript selection keyboard shortcuts", () => {
 			);
 		});
 
-		expect(mocks.onDeleteRanges).toHaveBeenCalledTimes(2);
+		expect(mocks.onDeleteRanges).toHaveBeenCalledTimes(1);
 		expect(editorKeydown).not.toHaveBeenCalled();
 
 		await selectMiddleWord();
@@ -187,7 +189,7 @@ describe("transcript selection keyboard shortcuts", () => {
 			);
 		});
 
-		expect(mocks.onDeleteRanges).toHaveBeenCalledTimes(3);
+		expect(mocks.onDeleteRanges).toHaveBeenCalledTimes(2);
 		expect(editorKeydown).not.toHaveBeenCalled();
 	});
 
