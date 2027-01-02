@@ -87,6 +87,7 @@ async function fetchOrganizationMeta(orgId: Organisation.OrganisationId) {
 		.select({
 			ownerId: organizations.ownerId,
 			settings: organizations.settings,
+			tombstoneAt: organizations.tombstoneAt,
 		})
 		.from(organizations)
 		.where(eq(organizations.id, orgId))
@@ -519,7 +520,9 @@ export default async function SharedCapsPage(props: {
 				)}
 				spaceMembers={spaceMembersData}
 				organizationMembers={organizationMembersData}
-				spaceOrganizationOwnerId={organizationMeta?.ownerId}
+				spaceOrganizationOwnerId={
+					organizationMeta?.tombstoneAt ? undefined : organizationMeta?.ownerId
+				}
 				currentUserId={user.id}
 				folders={foldersData}
 				thumbnails={thumbnails}
