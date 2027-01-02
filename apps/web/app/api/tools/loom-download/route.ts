@@ -123,14 +123,6 @@ function createMp4StreamResponse(
 		"Content-Disposition": `attachment; filename="${filename}"`,
 		"Cache-Control": "no-store",
 	};
-	const contentLength = response.headers.get("content-length");
-	if (
-		contentLength &&
-		/^\d+$/.test(contentLength) &&
-		!response.headers.get("content-encoding")
-	) {
-		headers["Content-Length"] = contentLength;
-	}
 	if (headOnly) {
 		void response.body?.cancel().catch(() => {});
 		return new NextResponse(null, { headers });
