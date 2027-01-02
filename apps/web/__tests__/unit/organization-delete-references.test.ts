@@ -56,6 +56,7 @@ vi.mock("../../../../packages/web-backend/src/Database", async () => {
 		...database,
 		transaction: async <T>(callback: (tx: typeof database) => Promise<T>) => {
 			mocks.begin();
+			mocks.selectLog.length = 0;
 			return callback(database);
 		},
 	};
@@ -250,10 +251,9 @@ describe("organization deletion references", () => {
 				{ userId: "user-c", hasProSeat: true },
 			],
 			[{ id: "user-a" }, { id: "user-b" }, { id: "user-c" }],
-			[
-				{ userId: "user-b", stripeSubscriptionId: "sub_other" },
-				{ userId: "user-c", stripeSubscriptionId: null },
-			],
+			[{ stripeSubscriptionId: "sub_other" }],
+			[],
+			[{ stripeSubscriptionId: null }],
 			[],
 			[],
 			[],
@@ -288,10 +288,10 @@ describe("organization deletion references", () => {
 			),
 		);
 
-		// First 2 selects happen outside the transaction (org lookup + video lookup).
-		const txSelects = mocks.selectLog.slice(2);
-		const firstPlainIndex = txSelects.findIndex((entry) => !entry.locked);
-		const lastLockedIndex = txSelects.findLastIndex((entry) => entry.locked);
+		const firstPlainIndex = mocks.selectLog.findIndex((entry) => !entry.locked);
+		const lastLockedIndex = mocks.selectLog.findLastIndex(
+			(entry) => entry.locked,
+		);
 		expect(firstPlainIndex).toBeGreaterThan(0);
 		expect(lastLockedIndex).toBeLessThan(firstPlainIndex);
 

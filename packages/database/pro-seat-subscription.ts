@@ -13,16 +13,12 @@ type Transaction = Parameters<
 // seat rows instead deadlocks two orgs turning off the same user's seats. Run
 // this before the transaction's first plain read: under REPEATABLE READ that
 // read pins the snapshot, and a release committed while this one waited on the
-// user lock would stay invisible.
-export async function releaseProSeatSubscription(
+// user lock would stay invisible. Multi-user callers must lock every user row
+// first via releaseProSeatSubscriptions.
+async function updateLockedUserSubscription(
 	tx: Transaction,
 	userId: User.UserId,
 ) {
-	await tx
-		.select({ id: users.id })
-		.from(users)
-		.where(eq(users.id, userId))
-		.for("update");
 	const remainingSeats = await tx
 		.select({ stripeSubscriptionId: users.stripeSubscriptionId })
 		.from(organizationMembers)
@@ -48,14 +44,23 @@ export async function releaseProSeatSubscription(
 		.where(eq(users.id, userId));
 }
 
-// Batched variant for multi-member deletions: locks every user row in primary-key
-// order before the first plain read so REPEATABLE READ never pins a snapshot
-// before later users' locks are acquired.
+export async function releaseProSeatSubscription(
+	tx: Transaction,
+	userId: User.UserId,
+) {
+	await tx
+		.select({ id: users.id })
+		.from(users)
+		.where(eq(users.id, userId))
+		.for("update");
+	await updateLockedUserSubscription(tx, userId);
+}
+
 export async function releaseProSeatSubscriptions(
 	tx: Transaction,
 	userIds: readonly User.UserId[],
 ) {
-	const uniqueUserIds = [...new Set(userIds)].sort();
+	const uniqueUserIds = [...new Set(userIds)];
 	if (uniqueUserIds.length === 0) return;
 
 	await tx
@@ -65,59 +70,7 @@ export async function releaseProSeatSubscriptions(
 		.orderBy(asc(users.id))
 		.for("update");
 
-	const remainingSeats = await tx
-		.select({
-			userId: organizationMembers.userId,
-			stripeSubscriptionId: users.stripeSubscriptionId,
-		})
-		.from(organizationMembers)
-		.innerJoin(
-			organizations,
-			eq(organizationMembers.organizationId, organizations.id),
-		)
-		.innerJoin(users, eq(organizations.ownerId, users.id))
-		.where(
-			and(
-				inArray(organizationMembers.userId, uniqueUserIds),
-				eq(organizationMembers.hasProSeat, true),
-			),
-		);
-
-	const seatsByUser = new Map<User.UserId, Array<string | null>>();
-	for (const seat of remainingSeats) {
-		const seats = seatsByUser.get(seat.userId);
-		if (seats) seats.push(seat.stripeSubscriptionId);
-		else seatsByUser.set(seat.userId, [seat.stripeSubscriptionId]);
-	}
-
-	const usersToClear: User.UserId[] = [];
-	const updatesBySubscription = new Map<string, User.UserId[]>();
-
 	for (const userId of uniqueUserIds) {
-		const seats = seatsByUser.get(userId) ?? [];
-		const paidSeat = seats.find((subscriptionId) => subscriptionId);
-		if (!paidSeat && seats.length > 0) continue;
-
-		if (paidSeat) {
-			const targetUsers = updatesBySubscription.get(paidSeat);
-			if (targetUsers) targetUsers.push(userId);
-			else updatesBySubscription.set(paidSeat, [userId]);
-		} else {
-			usersToClear.push(userId);
-		}
-	}
-
-	if (usersToClear.length > 0) {
-		await tx
-			.update(users)
-			.set({ thirdPartyStripeSubscriptionId: null })
-			.where(inArray(users.id, usersToClear));
-	}
-
-	for (const [stripeSubscriptionId, targetUsers] of updatesBySubscription) {
-		await tx
-			.update(users)
-			.set({ thirdPartyStripeSubscriptionId: stripeSubscriptionId })
-			.where(inArray(users.id, targetUsers));
+		await updateLockedUserSubscription(tx, userId);
 	}
 }
