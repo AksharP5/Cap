@@ -174,6 +174,7 @@ export const SharedCaps = ({
 		userId: currentUserId,
 		ownerId:
 			organizationData?.ownerId ??
+			spaceOrganizationOwnerId ??
 			(spaceData &&
 			activeOrganization?.organization.id !== spaceData.organizationId
 				? undefined
@@ -190,21 +191,6 @@ export const SharedCaps = ({
 	});
 	const canManageCurrentSpace = canManageSpace({
 		organizationRole: currentOrganizationRole,
-		spaceRole: currentSpaceRole,
-	});
-	const spaceMemberOrganizationRole = getEffectiveOrganizationRole({
-		userId: currentUserId,
-		ownerId:
-			spaceOrganizationOwnerId ??
-			organizationData?.ownerId ??
-			(spaceData &&
-			activeOrganization?.organization.id !== spaceData.organizationId
-				? undefined
-				: activeOrganization?.organization.ownerId),
-		memberRole: currentOrgMember?.role,
-	});
-	const canManageSpaceMembers = canManageSpace({
-		organizationRole: spaceMemberOrganizationRole,
 		spaceRole: currentSpaceRole,
 	});
 	const canManageCurrentOrganization = canManageOrganizationMembers(
@@ -441,7 +427,7 @@ export const SharedCaps = ({
 								organizationMembers={organizationMembers || []}
 								organizationId={spaceData.organizationId}
 								spaceId={spaceData.id}
-								canManageMembers={canManageSpaceMembers}
+								canManageMembers={canManageCurrentSpace}
 								onAddVideos={
 									canManageCurrentSpace
 										? () => setIsAddVideosDialogOpen(true)
@@ -499,7 +485,7 @@ export const SharedCaps = ({
 						onVideosAdded={handleVideosAdded}
 					/>
 				)}
-				{organizationData && !spaceData && (
+				{organizationData && (
 					<AddVideosToOrganizationDialog
 						open={isAddOrganizationVideosDialogOpen}
 						onClose={() => setIsAddOrganizationVideosDialogOpen(false)}
@@ -554,7 +540,7 @@ export const SharedCaps = ({
 							organizationMembers={organizationMembers || []}
 							organizationId={spaceData.organizationId}
 							spaceId={spaceData.id}
-							canManageMembers={canManageSpaceMembers}
+							canManageMembers={canManageCurrentSpace}
 							onAddVideos={
 								canManageCurrentSpace
 									? () => setIsAddVideosDialogOpen(true)
@@ -585,7 +571,7 @@ export const SharedCaps = ({
 						onVideosAdded={handleVideosAdded}
 					/>
 				)}
-				{organizationData && !spaceData && (
+				{organizationData && (
 					<AddVideosToOrganizationDialog
 						open={isAddOrganizationVideosDialogOpen}
 						onClose={() => setIsAddOrganizationVideosDialogOpen(false)}

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	membersIndicatorProps: null as {
 		canManageMembers: boolean;
 		organizationId?: string;
+		onAddVideos?: () => void;
 	} | null,
 }));
 
@@ -22,7 +23,10 @@ vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 	useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("@cap/ui", () => ({ Button: () => null }));
+vi.mock("@cap/ui", () => ({
+	Button: ({ children }: { children?: React.ReactNode }) =>
+		React.createElement("button", { type: "button" }, children),
+}));
 vi.mock("@/components/FontAwesomeIcon", () => ({
 	FontAwesomeIcon: () => null,
 }));
@@ -81,6 +85,7 @@ vi.mock(
 		MembersIndicator: (props: {
 			canManageMembers: boolean;
 			organizationId?: string;
+			onAddVideos?: () => void;
 		}) => {
 			mocks.membersIndicatorProps = props;
 			return null;
@@ -164,10 +169,12 @@ describe("SharedCaps space manager permissions across organizations", () => {
 		expect(mocks.membersIndicatorProps).toMatchObject({
 			canManageMembers: false,
 			organizationId: "org-team",
+			onAddVideos: undefined,
 		});
+		expect(container.textContent).not.toContain("Space settings");
 	});
 
-	it("lets the viewed space's organization owner manage space members while another organization is active", async () => {
+	it("keeps space controls available for a user who owns both the active and viewed organizations", async () => {
 		await act(async () => {
 			root.render(
 				React.createElement(SharedCaps, {
@@ -217,5 +224,65 @@ describe("SharedCaps space manager permissions across organizations", () => {
 			canManageMembers: true,
 			organizationId: "org-team",
 		});
+		expect(mocks.membersIndicatorProps?.onAddVideos).toEqual(
+			expect.any(Function),
+		);
+		expect(container.textContent).toContain("Space settings");
+	});
+
+	it("lets an owner of only the viewed organization manage the space while another organization is active", async () => {
+		await act(async () => {
+			root.render(
+				React.createElement(SharedCaps, {
+					data: [],
+					count: 0,
+					analyticsEnabled: false,
+					spaceId: "space-b" as never,
+					spaceData: {
+						id: "space-b" as never,
+						name: "Team Space",
+						organizationId: "org-team" as never,
+						createdById: "other-creator" as never,
+					},
+					spaceOrganizationOwnerId: "viewed-owner" as never,
+					spaceMembers: [
+						{
+							id: "sm-1",
+							userId: "viewed-owner",
+							role: "member",
+							name: "Viewed Owner",
+							email: "viewed@example.com",
+						},
+					],
+					organizationMembers: [
+						{
+							id: "om-1",
+							userId: "viewed-owner",
+							role: "member",
+							name: "Viewed Owner",
+							email: "viewed@example.com",
+						},
+						{
+							id: "om-2",
+							userId: "bob",
+							role: "member",
+							name: "Bob",
+							email: "bob@example.com",
+						},
+					],
+					currentUserId: "viewed-owner" as never,
+					folders: [],
+				}),
+			);
+		});
+
+		expect(mocks.membersIndicatorProps).toMatchObject({
+			canManageMembers: true,
+			organizationId: "org-team",
+		});
+		expect(mocks.membersIndicatorProps?.onAddVideos).toEqual(
+			expect.any(Function),
+		);
+		expect(container.textContent).toContain("Space settings");
 	});
 });
