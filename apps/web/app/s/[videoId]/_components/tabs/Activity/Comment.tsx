@@ -28,10 +28,7 @@ const CommentComponent: React.FC<{
 	replyingToId: Comment.CommentId | null;
 	handleReply: (content: string, commentId: Comment.CommentId) => Promise<void>;
 	onCancelReply: () => void;
-	onDelete: (
-		commentId: Comment.CommentId,
-		parentId: Comment.CommentId | null,
-	) => void;
+	onDelete: (commentId: Comment.CommentId) => void;
 	level?: number;
 	onSeek?: (time: number) => void;
 }> = ({
@@ -53,7 +50,7 @@ const CommentComponent: React.FC<{
 
 	const handleDelete = () => {
 		if (window.confirm("Are you sure you want to delete this comment?")) {
-			onDelete(comment.id, comment.parentCommentId);
+			onDelete(comment.id);
 		}
 	};
 

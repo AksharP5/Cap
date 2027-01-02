@@ -407,7 +407,6 @@ describe("share comments rendering", () => {
 		await click(row("saved").querySelector('[title="Delete comment"] button'));
 		expect(mocks.remove).toHaveBeenCalledWith({
 			commentId: "saved",
-			parentId: "root-0",
 			videoId: "video",
 		});
 		comments = comments.filter((entry) => entry.id !== "saved");
@@ -441,7 +440,6 @@ describe("share comments rendering", () => {
 
 		expect(mocks.remove).toHaveBeenCalledWith({
 			commentId: "reply-0",
-			parentId: "root-0",
 			videoId: "video",
 		});
 		expect(mocks.showError).toHaveBeenCalledExactlyOnceWith(

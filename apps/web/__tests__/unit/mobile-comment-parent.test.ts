@@ -75,6 +75,8 @@ const videoId = Video.VideoId.make("accessible-video");
 type Row = Record<string, unknown>;
 let parents: Row[];
 let inserted: Row[];
+let deletableComments: Row[];
+let deleted: Array<{ table: MySqlTable; sql: string; params: unknown[] }>;
 let videoSettings: Row | null;
 const dialect = new MySqlDialect();
 
@@ -115,6 +117,14 @@ const database = {
 				) {
 					return parents.filter((row) => matchesParent(condition, row));
 				}
+				if (
+					columns &&
+					"videoId" in columns &&
+					"parentCommentId" in columns &&
+					Object.keys(columns).length === 3
+				) {
+					return deletableComments;
+				}
 				return inserted.map((row) => ({
 					...row,
 					authorName: "Viewer",
@@ -142,6 +152,14 @@ const database = {
 			inserted.push(row);
 		},
 	}),
+	delete: (table: MySqlTable) => ({
+		where: async (condition: SQL) => {
+			const { sql, params } = dialect.sqlToQuery(condition);
+			deleted.push({ table, sql, params });
+		},
+	}),
+	transaction: async <T>(callback: (tx: unknown) => Promise<T>) =>
+		callback(database),
 };
 
 let dispose: () => Promise<void>;
@@ -182,7 +200,7 @@ vi.mock("@/lib/server", async () => {
 	};
 });
 
-const { POST } = await import("@/app/api/mobile/[...route]/route");
+const { DELETE, POST } = await import("@/app/api/mobile/[...route]/route");
 
 function postComment(parentCommentId: string | null = "parent") {
 	return POST(
@@ -198,9 +216,19 @@ function postComment(parentCommentId: string | null = "parent") {
 	);
 }
 
+function deleteMobileComment(commentId: string) {
+	return DELETE(
+		new Request(`http://localhost/api/mobile/comments/${commentId}`, {
+			method: "DELETE",
+		}),
+	);
+}
+
 beforeEach(() => {
 	parents = [{ id: "parent", videoId, type: "text", parentCommentId: null }];
 	inserted = [];
+	deletableComments = [];
+	deleted = [];
 	videoSettings = null;
 	mocks.notify.mockClear();
 	mocks.commentLimited.mockClear();
@@ -280,5 +308,65 @@ describe("mobile reply parent authorization", () => {
 		expect(mocks.notify).toHaveBeenCalledWith(
 			expect.objectContaining({ type: "comment" }),
 		);
+	});
+});
+
+describe("mobile comment delete notification cleanup", () => {
+	it.each([null, ""])(
+		"scopes root and child-reply notification deletes by stored videoId for parentCommentId %j",
+		async (storedParentId) => {
+			const storedVideoId = Video.VideoId.make("stored-video");
+			deletableComments = [
+				{
+					id: "root-comment",
+					videoId: storedVideoId,
+					parentCommentId: storedParentId,
+				},
+			];
+
+			const response = await deleteMobileComment("root-comment");
+			expect(response.status).toBe(200);
+
+			const notificationDeletes = deleted.filter(
+				(entry) => entry.table === Db.notifications,
+			);
+			expect(notificationDeletes).toEqual([
+				{
+					table: Db.notifications,
+					sql: "(`notifications`.`videoId` = ? and `notifications`.`type` in (?, ?) and JSON_EXTRACT(`notifications`.`data`, '$.comment.id') = ?)",
+					params: [storedVideoId, "comment", "reaction", "root-comment"],
+				},
+				{
+					table: Db.notifications,
+					sql: "(`notifications`.`videoId` = ? and `notifications`.`type` = ? and JSON_EXTRACT(`notifications`.`data`, '$.parentCommentId') = ?)",
+					params: [storedVideoId, "reply", "root-comment"],
+				},
+			]);
+		},
+	);
+
+	it("scopes reply notification deletes by stored videoId without running root deletes", async () => {
+		const storedVideoId = Video.VideoId.make("stored-video");
+		deletableComments = [
+			{
+				id: "reply-comment",
+				videoId: storedVideoId,
+				parentCommentId: "root-comment",
+			},
+		];
+
+		const response = await deleteMobileComment("reply-comment");
+		expect(response.status).toBe(200);
+
+		const notificationDeletes = deleted.filter(
+			(entry) => entry.table === Db.notifications,
+		);
+		expect(notificationDeletes).toEqual([
+			{
+				table: Db.notifications,
+				sql: "(`notifications`.`videoId` = ? and `notifications`.`type` = ? and JSON_EXTRACT(`notifications`.`data`, '$.comment.id') = ?)",
+				params: [storedVideoId, "reply", "reply-comment"],
+			},
+		]);
 	});
 });

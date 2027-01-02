@@ -52,13 +52,9 @@ describe("deleted comment notifications", () => {
 		async (storedParentId) => {
 			seedExistingComment(storedParentId);
 
-			await expect(
-				deleteComment({
-					commentId,
-					videoId,
-					parentId: Comment.CommentId.make("wrong-client-parent"),
-				}),
-			).resolves.toEqual({ success: true });
+			await expect(deleteComment({ commentId, videoId })).resolves.toEqual({
+				success: true,
+			});
 
 			expect(mocks.query).toHaveBeenCalledWith(
 				expect.stringContaining("delete from `comments`"),
@@ -77,7 +73,7 @@ describe("deleted comment notifications", () => {
 	);
 
 	it("removes reply notifications for replies to a deleted root scoped by videoId", async () => {
-		await deleteComment({ commentId, videoId, parentId: null });
+		await deleteComment({ commentId, videoId });
 
 		expect(mocks.query).toHaveBeenCalledWith(
 			expect.stringContaining(
@@ -88,14 +84,13 @@ describe("deleted comment notifications", () => {
 		);
 	});
 
-	it("uses the stored parentCommentId and stored videoId even when client inputs disagree", async () => {
+	it("uses the stored parentCommentId and stored videoId even when client videoId disagrees", async () => {
 		const actualVideoId = Video.VideoId.make("actual-video");
 		seedExistingComment(Comment.CommentId.make("parent"), actualVideoId);
 
 		await deleteComment({
 			commentId,
 			videoId: Video.VideoId.make("spoofed-video"),
-			parentId: null,
 		});
 
 		const deletes = mocks.query.mock.calls.filter(([query]) =>
@@ -118,9 +113,9 @@ describe("deleted comment notifications", () => {
 		mocks.query.mockResolvedValue({ rows: [] });
 		vi.spyOn(console, "error").mockImplementation(() => {});
 
-		await expect(
-			deleteComment({ commentId, videoId, parentId: null }),
-		).rejects.toThrow("Comment not found or you don't have permission");
+		await expect(deleteComment({ commentId, videoId })).rejects.toThrow(
+			"Comment not found or you don't have permission",
+		);
 
 		expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
 			expect.stringContaining("`comments`.`authorId` = ?"),

@@ -15,7 +15,6 @@ export async function deleteComment({
 	videoId,
 }: {
 	commentId: Comment.CommentId;
-	parentId?: Comment.CommentId | null;
 	videoId: Video.VideoId;
 }) {
 	const user = await getCurrentUser();
@@ -72,8 +71,6 @@ export async function deleteComment({
 				.delete(comments)
 				.where(and(eq(comments.id, commentId), eq(comments.authorId, user.id)));
 
-			// Delete related notifications scoped by the comment's videoId so MySQL
-			// uses video_id_idx instead of scanning every notification of that type.
 			if (existingComment.parentCommentId) {
 				await tx
 					.delete(notifications)

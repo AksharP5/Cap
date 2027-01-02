@@ -232,14 +232,10 @@ export const Comments = Object.assign(
 		);
 
 		const handleDeleteComment = useCallback(
-			async (
-				commentId: Comment.CommentId,
-				parentId: Comment.CommentId | null,
-			) => {
+			async (commentId: Comment.CommentId) => {
 				try {
 					await deleteComment({
 						commentId,
-						parentId,
 						videoId,
 					});
 					setComments((prev) => prev.filter((c) => c.id !== commentId));
