@@ -1260,3 +1260,102 @@ fn click_at_trimmed_clip_start_waits_for_opening_fullscreen_title() {
         events[0].time
     );
 }
+
+#[test]
+fn shortcut_sound_at_fullscreen_title_boundary_matches_label() {
+    let offset = 0.1;
+    let mut project = project(
+        serde_json::json!({
+            "segments": [
+                { "start": 0.1, "end": 3.0, "timescale": 1.0, "recordingSegment": 0 }
+            ],
+            "zoomSegments": [],
+            "textSegments": [
+                { "start": 1.0, "end": 2.0, "layout": "fullscreen" }
+            ]
+        }),
+        true,
+        false,
+    );
+    let keyboard = KeyboardEvents {
+        presses: vec![
+            press("LMeta", 400.0, true),
+            press("J", 420.0, true),
+            press("J", 460.0, false),
+            press("LMeta", 480.0, false),
+            press("LMeta", 1200.0, true),
+            press("K", 1200.0, true),
+            press("K", 1240.0, false),
+            press("LMeta", 1260.0, false),
+        ],
+    };
+    let settings = project.keyboard.as_ref().unwrap().settings.clone();
+    let timeline = project.timeline.as_mut().unwrap();
+    timeline.keyboard_segments = crate::keyboard::project_keyboard_events(
+        &[(keyboard.clone(), offset)],
+        timeline,
+        &settings,
+    );
+
+    let takes = [InputSoundTake {
+        keyboard: &keyboard,
+        keyboard_offset_secs: offset,
+        clicks: &[],
+    }];
+    let events = input_sound_events(&project, &takes);
+    let downs = key_times(&events, true);
+    assert!(
+        downs.iter().any(|&time| (time - 2.0).abs() < 1e-9),
+        "expected boundary shortcut at 2.0s, got {downs:?}"
+    );
+    assert!(
+        downs.iter().all(|&time| (time - 1.0).abs() > 1e-6),
+        "boundary shortcut should not sound before fullscreen title: {downs:?}"
+    );
+}
+
+#[test]
+fn non_finite_and_negative_offsets_keep_clicks_and_keys_aligned() {
+    let mut project = project(
+        serde_json::json!({
+            "segments": [
+                { "start": 1.0, "end": 4.0, "timescale": 1.0, "recordingSegment": 0 }
+            ],
+            "zoomSegments": []
+        }),
+        true,
+        true,
+    );
+    project.timeline.as_mut().unwrap().keyboard_segments = vec![shown(0.0, 3.0)];
+    let keyboard = KeyboardEvents {
+        presses: vec![press("a", 1500.0, true), press("a", 1540.0, false)],
+    };
+    let clicks = [click(1500.0, true)];
+
+    for bad_offset in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let takes = [InputSoundTake {
+            keyboard: &keyboard,
+            keyboard_offset_secs: bad_offset,
+            clicks: &clicks,
+        }];
+        assert!(
+            input_sound_events(&project, &takes).is_empty(),
+            "non-finite offset {bad_offset} should silence both keys and clicks"
+        );
+    }
+
+    let negative_offset = -0.5;
+    let takes = [InputSoundTake {
+        keyboard: &keyboard,
+        keyboard_offset_secs: negative_offset,
+        clicks: &clicks,
+    }];
+    let events = input_sound_events(&project, &takes);
+    let click_times: Vec<f64> = events
+        .iter()
+        .filter(|event| matches!(event.kind, InputSoundKind::Click { down: true }))
+        .map(|event| event.time)
+        .collect();
+    assert_eq!(click_times, vec![1.0]);
+    assert_eq!(key_times(&events, true), vec![1.0]);
+}

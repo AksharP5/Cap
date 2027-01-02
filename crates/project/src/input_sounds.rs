@@ -388,8 +388,7 @@ impl<'a> ShownShortcuts<'a> {
             let output_time = |press: &KeyPressEvent| {
                 held_output_time(
                     holds,
-                    window.edited_start
-                        + (press.time_ms / 1000.0 - source_start).max(0.0) / clip.timescale,
+                    window.edited_start + (press.time_ms / 1000.0 - source_start) / clip.timescale,
                     false,
                 )
             };
@@ -526,20 +525,23 @@ pub fn input_sound_events(
         let Some(take) = takes.get(clip.recording_clip as usize) else {
             continue;
         };
+        if !take.keyboard_offset_secs.is_finite() {
+            continue;
+        }
+        let source_start = clip.start + take.keyboard_offset_secs;
+        let source_end = clip.end + take.keyboard_offset_secs;
         let gain = clip.volume() as f32;
-        let to_output = |source_secs: f64| {
+        let to_output = |recorded_secs: f64| {
             held_output_time(
                 &holds,
-                window.edited_start + (source_secs - clip.start).max(0.0) / clip.timescale,
+                window.edited_start + (recorded_secs - source_start) / clip.timescale,
                 false,
             )
         };
 
-        if keys && !shown.is_empty() && take.keyboard_offset_secs.is_finite() {
+        if keys && !shown.is_empty() {
             let presses = ordered_keys[clip.recording_clip as usize]
                 .get_or_insert_with(|| ordered_presses(take));
-            let source_start = clip.start + take.keyboard_offset_secs;
-            let source_end = clip.end + take.keyboard_offset_secs;
             let first = presses.partition_point(|press| press.time_ms / 1000.0 < source_start);
             let last = presses.partition_point(|press| press.time_ms / 1000.0 < source_end);
             // Only a clip that carries straight on from the last one, in the
@@ -559,7 +561,7 @@ pub fn input_sound_events(
             let heard = heard.as_ref().map(|heard| &heard[window_index]);
             let presses = &presses[first..last.max(first)];
             for (index, &press) in presses.iter().enumerate() {
-                let time = to_output(press.time_ms / 1000.0 - take.keyboard_offset_secs);
+                let time = to_output(press.time_ms / 1000.0);
                 if press.down {
                     if held.contains(&press.key_code.as_str())
                         || !within(&shown, time)
@@ -591,7 +593,7 @@ pub fn input_sound_events(
             }
         }
 
-        if clicks && take.keyboard_offset_secs.is_finite() {
+        if clicks {
             let presses = ordered_clicks[clip.recording_clip as usize].get_or_insert_with(|| {
                 let mut presses = take
                     .clicks
@@ -601,14 +603,12 @@ pub fn input_sound_events(
                 presses.sort_by(|a, b| a.time_ms.total_cmp(&b.time_ms));
                 presses
             });
-            let source_start = clip.start + take.keyboard_offset_secs;
-            let source_end = clip.end + take.keyboard_offset_secs;
             let first = presses.partition_point(|click| click.time_ms / 1000.0 < source_start);
             let last = presses.partition_point(|click| click.time_ms / 1000.0 < source_end);
             for &click in &presses[first..last.max(first)] {
                 // A clip that hides the cursor hides its clicks too, fading
                 // with the cursor at the ends of the hidden run.
-                let time = to_output(click.time_ms / 1000.0 - take.keyboard_offset_secs);
+                let time = to_output(click.time_ms / 1000.0);
                 // So does a style segment that hides it, and one that shows
                 // it over a hidden global cursor brings them back.
                 let visible = visibility
