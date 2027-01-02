@@ -268,6 +268,17 @@ describe("EditVideoClient and TranscriptSidebar keyboard integration", () => {
 			timeline.dispatchEvent(
 				new MouseEvent("pointerdown", {
 					bubbles: true,
+					button: 2,
+					clientX: 200,
+				}),
+			);
+		});
+		expect(container.textContent).toContain("Delete 1 word");
+
+		await act(async () => {
+			timeline.dispatchEvent(
+				new MouseEvent("pointerdown", {
+					bubbles: true,
 					button: 0,
 					clientX: 200,
 				}),

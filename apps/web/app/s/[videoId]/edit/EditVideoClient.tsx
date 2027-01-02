@@ -1702,9 +1702,11 @@ export function EditVideoClient({
 						>
 							<div
 								ref={timelineRef}
-								onPointerDownCapture={() =>
-									setTranscriptSelectionResetKey((key) => key + 1)
-								}
+								onPointerDownCapture={(event) => {
+									if (event.button === 0) {
+										setTranscriptSelectionResetKey((key) => key + 1);
+									}
+								}}
 								onPointerDown={handleTimelinePointerDown}
 								className="group relative h-16 cursor-pointer select-none"
 								style={{
